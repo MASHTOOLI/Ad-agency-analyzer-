@@ -1,0 +1,10 @@
+# PyCharm Settings
+.idea/
+
+# Backend
+__pycache__/
+venv/
+.env
+
+# OS Files
+.DS_Store
