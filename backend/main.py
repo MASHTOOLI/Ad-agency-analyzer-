@@ -1,22 +1,16 @@
 from fastapi import FastAPI
+from app.core.database import engine, Base
 
-# Initialize the FastAPI app
-app = FastAPI(
-    title="TF39 Intelligence API",
-    description="Backend engine for competitor analysis and AI strategy generation.",
-    version="1.0.0"
-)
 
-# A simple root endpoint to verify the server is running
+from app.models.agency import Agency
+from app.models.client import Client
+from app.models.user import User
+
+
+Base.metadata.create_all(bind=engine)
+
+app = FastAPI(title="Ad agency analyzer API")
+
 @app.get("/")
-async def root():
-    return {
-        "status": "online",
-        "message": "Welcome to the TF39 API. The engine is running.",
-        "docs_url": "/docs"
-    }
-
-# A health check endpoint (useful later for Docker and deployment)
-@app.get("/health")
-async def health_check():
-    return {"status": "healthy"}
+def health_check():
+    return {"status": "TF39 Engine is running and connected!"}
