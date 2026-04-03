@@ -2,9 +2,9 @@ from fastapi import FastAPI
 from app.core.database import engine, Base
 
 
-from app.models.agency import Agency
-from app.models.client import Client
-from app.models.user import User
+from app.models.Agency import Agency
+from app.models.Client import Client
+from app.models.User import User
 
 
 Base.metadata.create_all(bind=engine)
