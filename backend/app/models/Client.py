@@ -5,7 +5,6 @@ from sqlalchemy.orm import relationship
 from app.core.database import Base
 
 
-# from app.core.database import Base
 
 class Client(Base):
     __tablename__ = "clients"
