@@ -19,3 +19,4 @@ class Client(Base):
 
     agency = relationship("Agency", back_populates="clients")
     competitors = relationship("Competitor", back_populates="client")
+    user_access = relationship("UserClientAccess", back_populates="client")
