@@ -1,3 +1,4 @@
+import uuid
 from pydantic import BaseModel, EmailStr, HttpUrl, Field, ConfigDict
 from typing import List, Optional
 from uuid import UUID
@@ -13,7 +14,7 @@ class AgencyCreate(AgencyBase):
 class AgencyResponse(AgencyBase):
     id: UUID
     api_key_plain:str
-    model_Config=ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True)
 
 class UserBase(BaseModel):
     email: EmailStr
@@ -22,15 +23,32 @@ class UserBase(BaseModel):
 
 class UserCreate(UserBase):
     agency_id:UUID
+    username:str
+
     password:str=Field(min_length=8,pattern=r"[@$!%*?&].*",
                        description="Password must be at least 8 characters and contain a special character"
     )
+
+
+class UserPublic(BaseModel):
+    id: UUID
+    username:str
+
+
+class UserPrivate(UserPublic):
+    email:EmailStr
+
+
+class Token(BaseModel):
+    access_token:str
+    token_type:str
+
 
 class UserResponse(UserBase):
     id:UUID
 
     agency_id:UUID
-    model_Config=ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True)
 
 class ClientBase(BaseModel):
     name: str
@@ -43,7 +61,7 @@ class ClientResponse(ClientBase):
     id:UUID
 
     agency_id:UUID
-    model_Config=ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True)
 
 
 class UserClientAccessBase(BaseModel):
@@ -69,7 +87,7 @@ class AIAnalysisCreate(AIAnalysisBase):
 class AIAnalysisResponse(AIAnalysisBase):
     id:UUID
     client_id:UUID
-    model_Config=ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True)
 
 class CampaignBase(BaseModel):
     source_file_url:str
@@ -83,7 +101,7 @@ class CampaignCreate(CampaignBase):
 class CampaignResponse(CampaignBase):
     id:UUID
     client_id:UUID
-    mmodel_Config=ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True)
 
 class CompetitorBase(BaseModel):
     page_url:str
@@ -94,5 +112,4 @@ class CompetitorCreate(CompetitorBase):
 class CompetitorResponse(CompetitorBase):
     id:UUID
     competitor_id:UUID
-    model_Config=ConfigDict(from_attributes=True)
-
+    model_config = ConfigDict(from_attributes=True)
