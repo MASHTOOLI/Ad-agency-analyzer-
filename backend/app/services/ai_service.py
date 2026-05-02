@@ -1,23 +1,41 @@
-import google.generativeai as genai
 import os
+import json
+from pathlib import Path
+from dotenv import load_dotenv
+from google import genai
+
 
 class AIService:
     def __init__(self):
-        genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
-        self.model = genai.GenerativeModel("gemini-pro")
+        env_path = Path(__file__).resolve().parent.parent.parent / ".env"
+        load_dotenv(dotenv_path=env_path)
 
-    def analyze_ads(self, ads_json):
-        prompt = f"""
-Analyze the following Facebook ads data and provide:
+        api_key = os.getenv("GEMINI_API_KEY")
+        if not api_key:
+            raise ValueError("GEMINI_API_KEY missing from .env")
 
-- insights
-- competitor strategies
-- target audience
-- recommendations
+        # The new SDK uses a Client object
+        self.client = genai.Client(api_key=api_key)
 
-Data:
-{ads_json}
-"""
+        self.model_id = "gemini-3-flash-preview"
 
-        response = self.model.generate_content(prompt)
-        return response.text
+    def analyze_ads(self, ads_data):
+        ads_json = json.dumps(ads_data) if isinstance(ads_data, (dict, list)) else ads_data
+
+        prompt = (f"""Analyze these Facebook scraped ads for me and tell me about their strategy they are competitor of ours : "
+                   -how they take shots
+                   -what hook they are using 
+                   -how to compete with their ads 
+                    {ads_json}""")
+
+        try:
+            response = self.client.models.generate_content(
+                model=self.model_id,
+                contents=prompt
+            )
+            return response.text
+        except Exception as e:
+            return f"Service Error: {str(e)}"
+
+service = AIService()
+print(service.analyze_ads("pass"))
