@@ -19,23 +19,46 @@ class AIService:
 
         self.model_id = "gemini-3-flash-preview"
 
-    def analyze_ads(self, ads_data):
+    def analyze_ads(self, brand: str, ads_data: list):
         ads_json = json.dumps(ads_data) if isinstance(ads_data, (dict, list)) else ads_data
 
-        prompt = (f"""Analyze these Facebook scraped ads for me and tell me about their strategy they are competitor of ours : "
-                   -how they take shots
-                   -what hook they are using 
-                   -how to compete with their ads 
-                    {ads_json}""")
+        prompt = f"""
+You are a top-tier digital marketing strategist. I will provide you with data about scraped Facebook ads for a competitor brand named "{brand}".
+If the ad data is empty or generic, use your general knowledge about this brand's typical advertising to infer a strategy.
+
+Return a RAW JSON object (no markdown blocks, no ```json) strictly following this exact structure:
+{{
+  "weaknesses": [
+    {{
+      "icon": "⚠️",
+      "bg": "rgba(239,68,68,0.15)",
+      "title": "Weakness Title 1",
+      "desc": "Description of the weakness"
+    }},
+    {{
+      "icon": "★",
+      "bg": "rgba(16,185,129,0.15)",
+      "title": "Weakness Title 2",
+      "desc": "Description of the weakness"
+    }}
+  ],
+  "pitch": "A professional 2-3 paragraph pitch explaining how our agency can outperform their current strategy. Focus on how they take shots, what hooks they use, and how to beat them."
+}}
+
+Here is the ads data:
+{ads_json}
+"""
 
         try:
             response = self.client.models.generate_content(
                 model=self.model_id,
                 contents=prompt
             )
-            return response.text
+            # Remove potential markdown formatting if the model disobeys
+            clean_text = response.text.replace("```json", "").replace("```", "").strip()
+            return json.loads(clean_text)
         except Exception as e:
-            return f"Service Error: {str(e)}"
+            print(f"AI Service Error: {str(e)}")
+            return None
 
-service = AIService()
-print(service.analyze_ads("pass"))
+service = AIService()

@@ -1,8 +1,38 @@
-import pandas as pd
+import functools
 import json
 import os
 
+import pandas as pd
+
 from rich.diagnose import report
+
+
+@functools.lru_cache(maxsize=32)
+def _cached_dataframe(file_path: str, mtime: float) -> pd.DataFrame:
+    """
+    Parse an XLSX/CSV file and cache the resulting DataFrame.
+
+    The ``mtime`` argument is the file's modification timestamp — it acts as a
+    cache-busting key so the cache is automatically invalidated whenever the
+    file on disk is replaced, with no manual invalidation needed.
+    """
+    ext = os.path.splitext(file_path)[1].lower()
+    if ext in {".xlsx", ".xls"}:
+        df = pd.read_excel(file_path, engine="openpyxl")
+    elif ext == ".csv":
+        for enc in ("utf-8-sig", "utf-8", "cp1256", "latin-1"):
+            try:
+                df = pd.read_csv(file_path, encoding=enc)
+                break
+            except UnicodeDecodeError:
+                continue
+        else:
+            df = pd.read_csv(file_path, encoding="utf-8", errors="replace")
+    else:
+        raise ValueError(f"Unsupported file type: {ext}")
+
+    df.columns = [str(c).strip() for c in df.columns]
+    return df.fillna(0)
 
 
 class MarketingIntelligenceEngine:
@@ -18,21 +48,14 @@ class MarketingIntelligenceEngine:
         except: return 0
 
     def load_data(self):
-        # ممنوع استخدام try-except هون عشان نكشف العطل
-        import os
-        import pandas as pd
-
         if not os.path.exists(self.file_path):
             print(f"المسار غير موجود: {self.file_path}")
             return False
 
-        # القراءة المباشرة باستخدام المحرك الأكثر استقراراً
-        # تأكد انك عامل: pip install openpyxl
-        self.dataframe = pd.read_excel(self.file_path, engine='openpyxl')
-
-        # تنظيف سريع للأعمدة
-        self.dataframe.columns = [str(c).strip() for c in self.dataframe.columns]
-        self.dataframe = self.dataframe.fillna(0)
+        # P2 FIX: use mtime as cache-busting key so the cache auto-invalidates
+        # when the file is replaced, while serving repeat calls from memory.
+        mtime = os.path.getmtime(self.file_path)
+        self.dataframe = _cached_dataframe(self.file_path, mtime)
 
         # تشغيل الربط (Mapping)
         self._map_cols()
@@ -418,3 +441,161 @@ if __name__ == "__main__":
     path = r"C:\Users\User\Downloads\تقرير-سبارك-6-أشهر.xlsx"
     engine = MarketingIntelligenceEngine(path)
     print(engine.execute())
+
+
+# ---------------------------------------------------------------------------
+# Standalone helper functions used by DynamicDashboardService
+# ---------------------------------------------------------------------------
+
+def safe_load_ads_data(source) -> pd.DataFrame:
+    """
+    Load a Meta-Ads CSV or XLSX file from a file path or a file-like object.
+
+    Parameters
+    ----------
+    source : str | pathlib.Path | file-like object
+        - A string/Path → read from disk.
+        - A file-like object with a `.name` attribute → determine format from
+          the name extension.
+
+    Returns
+    -------
+    pd.DataFrame with stripped column names and NaN filled with 0.
+    """
+    import io as _io
+
+    if isinstance(source, (str, os.PathLike)):
+        path_str = str(source)
+        ext = os.path.splitext(path_str)[1].lower()
+        if ext in {".xlsx", ".xls"}:
+            df = pd.read_excel(path_str, engine="openpyxl")
+        else:
+            # Try common CSV encodings
+            for enc in ("utf-8-sig", "utf-8", "cp1256", "latin-1"):
+                try:
+                    df = pd.read_csv(path_str, encoding=enc)
+                    break
+                except UnicodeDecodeError:
+                    continue
+            else:
+                df = pd.read_csv(path_str, encoding="utf-8", errors="replace")
+    else:
+        # File-like object — inspect its name attribute for the extension
+        name = getattr(source, "name", "upload.csv")
+        ext = os.path.splitext(str(name))[1].lower()
+        content = source.read() if hasattr(source, "read") else source
+        buf = _io.BytesIO(content) if isinstance(content, bytes) else _io.StringIO(content)
+        if ext in {".xlsx", ".xls"}:
+            df = pd.read_excel(buf, engine="openpyxl")
+        else:
+            buf.seek(0)
+            for enc in ("utf-8-sig", "utf-8", "cp1256", "latin-1"):
+                try:
+                    buf.seek(0)
+                    df = pd.read_csv(buf, encoding=enc)
+                    break
+                except UnicodeDecodeError:
+                    continue
+            else:
+                buf.seek(0)
+                df = pd.read_csv(buf, encoding="utf-8", errors="replace")
+
+    df.columns = [str(c).strip() for c in df.columns]
+    df = df.fillna(0)
+    return df
+
+
+def detect_schema(df: pd.DataFrame) -> tuple[dict, pd.DataFrame]:
+    """
+    Auto-detect column types and return (schema_dict, processed_df).
+
+    The schema dict has three keys:
+      - "dimensions" : list of categorical column names
+      - "metrics"    : list of numeric column names
+      - "dates"      : list of datetime column names
+
+    Date columns are cast to datetime in the returned processed_df.
+    """
+    dates: list[str] = []
+    metrics: list[str] = []
+    dimensions: list[str] = []
+
+    for col in df.columns:
+        # Try to parse as datetime
+        if df[col].dtype == object or str(df[col].dtype).startswith("datetime"):
+            try:
+                converted = pd.to_datetime(df[col], errors="coerce")
+                non_null_ratio = converted.notna().mean()
+                if non_null_ratio > 0.5:
+                    df[col] = converted
+                    dates.append(col)
+                    continue
+            except Exception:
+                pass
+
+        if pd.api.types.is_numeric_dtype(df[col]):
+            metrics.append(col)
+        else:
+            dimensions.append(col)
+
+    schema = {"dimensions": dimensions, "metrics": metrics, "dates": dates}
+    return schema, df
+
+
+def build_dynamic_cube(
+    df: pd.DataFrame,
+    dimensions: list[str],
+    metric: str,
+) -> pd.DataFrame:
+    """
+    Group *df* by *dimensions* and sum *metric*.
+
+    Returns a DataFrame sorted descending by the metric value.
+    """
+    if not dimensions or metric not in df.columns:
+        return pd.DataFrame()
+
+    # Keep only valid dimension columns
+    valid_dims = [d for d in dimensions if d in df.columns]
+    if not valid_dims:
+        return pd.DataFrame()
+
+    result = (
+        df.groupby(valid_dims)[metric]
+        .sum()
+        .reset_index()
+        .sort_values(metric, ascending=False)
+    )
+    return result
+
+
+def get_time_trends(
+    df: pd.DataFrame,
+    metric: str,
+    date_col: str,
+    dimensions: list[str] | None = None,
+) -> pd.DataFrame:
+    """
+    Aggregate *metric* by calendar month (and optionally by *dimensions*).
+
+    Returns a DataFrame with a ``year_month`` column (string, "YYYY-MM")
+    plus the summed metric (and dimension columns if provided).
+    """
+    if date_col not in df.columns or metric not in df.columns:
+        return pd.DataFrame()
+
+    df = df.copy()
+    df[date_col] = pd.to_datetime(df[date_col], errors="coerce")
+    df = df.dropna(subset=[date_col])
+    df["year_month"] = df[date_col].dt.to_period("M").astype(str)
+
+    group_keys = ["year_month"] + (dimensions or [])
+    valid_keys = [k for k in group_keys if k in df.columns]
+
+    result = (
+        df.groupby(valid_keys)[metric]
+        .sum()
+        .reset_index()
+        .sort_values("year_month")
+    )
+    return result

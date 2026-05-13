@@ -21,3 +21,4 @@ class Client(Base):
     competitors = relationship("Competitor", back_populates="client")
     user_access = relationship("UserClientAccess", back_populates="client")
     ai_analyses = relationship("AIAnalysis", back_populates="client")
+    metrics = relationship("ClientMetric", back_populates="client", cascade="all, delete-orphan")

@@ -5,16 +5,18 @@ from uuid import UUID
 
 class AgencyBase(BaseModel):
     name: str
-    subscription:str
+    subscription: str   # what callers send / receive
 
 class AgencyCreate(AgencyBase):
     pass
 
 
-class AgencyResponse(AgencyBase):
+class AgencyResponse(BaseModel):
     id: UUID
-    api_key_plain:str
-    model_config = ConfigDict(from_attributes=True)
+    name: str
+    # The DB column is subscription_plan; expose it as subscription in the API
+    subscription: str = Field(alias="subscription_plan")
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
 class UserBase(BaseModel):
     email: EmailStr
@@ -36,7 +38,32 @@ class UserPublic(BaseModel):
 
 
 class UserPrivate(UserPublic):
-    email:EmailStr
+    email: EmailStr
+    role: str
+    agency_id: UUID
+    model_config = ConfigDict(from_attributes=True)
+
+
+class UserMemberResponse(BaseModel):
+    """Used when listing all members of an agency."""
+    id: UUID
+    username: str
+    email: EmailStr
+    role: str
+    is_agency_owner: bool = False
+    model_config = ConfigDict(from_attributes=True)
+
+
+class UserRoleUpdate(BaseModel):
+    """Body for PATCH /users/{user_id}/role"""
+    role: str
+
+
+class UserInvite(BaseModel):
+    email: EmailStr
+    username: str
+    password: str = Field(min_length=8, pattern=r"[@$!%*?&].*")
+    role: str
 
 
 class Token(BaseModel):
@@ -52,7 +79,7 @@ class UserResponse(UserBase):
 
 class ClientBase(BaseModel):
     name: str
-    domain_url:str
+    industry: Optional[str] = None
 
 class ClientCreate(ClientBase):
     agency_id:UUID
@@ -104,12 +131,53 @@ class CampaignResponse(CampaignBase):
     model_config = ConfigDict(from_attributes=True)
 
 class CompetitorBase(BaseModel):
-    page_url:str
+    platform_url:str
+    platform_type:str
 
 class CompetitorCreate(CompetitorBase):
-    competitor_id:UUID
+    client_id:UUID
 
 class CompetitorResponse(CompetitorBase):
     id:UUID
-    competitor_id:UUID
+    client_id:UUID
     model_config = ConfigDict(from_attributes=True)
+
+
+# ── Client Metrics (CSV / XLSX uploads) ──────────────────────────────────────
+
+class ClientMetricBase(BaseModel):
+    name: str
+    original_filename: Optional[str] = None
+
+class ClientMetricCreate(ClientMetricBase):
+    client_id: UUID
+
+class ClientMetricResponse(ClientMetricBase):
+    id: UUID
+    client_id: UUID
+    file_path: str
+    uploaded_at: str          # ISO-8601 string
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ── Dashboard query payloads ──────────────────────────────────────────────────
+
+class CubeQuery(BaseModel):
+    """Body for POST /metrics/{metric_id}/query/cube"""
+    dimensions: List[str]
+    metric: str
+
+class TrendQuery(BaseModel):
+    """
+    Body for POST /metrics/{metric_id}/query/trends.
+
+    - **metric**     : the numeric column to aggregate (required)
+    - **date_col**   : override the auto-detected date column (optional)
+    - **dimensions** : one or more dimension columns to break the trend down by
+                       e.g. ["Campaign name"] → spend per campaign per month
+                       leave empty for a simple total-per-month trend
+    """
+    metric: str
+    date_col: Optional[str] = None
+    dimensions: Optional[List[str]] = None
