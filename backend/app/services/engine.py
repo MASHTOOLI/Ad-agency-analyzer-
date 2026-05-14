@@ -521,10 +521,12 @@ def detect_schema(df: pd.DataFrame) -> tuple[dict, pd.DataFrame]:
     dimensions: list[str] = []
 
     for col in df.columns:
-        # Try to parse as datetime
         if df[col].dtype == object or str(df[col].dtype).startswith("datetime"):
             try:
-                converted = pd.to_datetime(df[col], errors="coerce")
+                import warnings
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", UserWarning)
+                    converted = pd.to_datetime(df[col], errors="coerce")
                 non_null_ratio = converted.notna().mean()
                 if non_null_ratio > 0.5:
                     df[col] = converted

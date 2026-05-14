@@ -222,6 +222,38 @@ def inject_custom_css(is_dark=True):
         padding-top: 2rem !important;
         max-width: 1400px !important;
     }}
+
+    /* Feature Cards (Used in Intelligence and Competitor dashboards) */
+    .feature-card {{
+        background: {card_bg};
+        padding: 20px;
+        border-radius: 15px;
+        border-right: 4px solid #8b5cf6;
+        margin-bottom: 15px;
+        box-shadow: {shadow_base};
+        transition: all 0.3s ease;
+    }}
+    .feature-card:hover {{
+        transform: translateY(-4px);
+        box-shadow: {shadow_hover};
+    }}
+    .feature-card h4 {{
+        color: #8b5cf6 !important;
+        margin-bottom: 8px;
+        font-weight: 800 !important;
+    }}
+    
+    /* Main Headers */
+    .main-header {{
+        font-size: 38px;
+        font-weight: 800;
+        text-align: center;
+        text-shadow: 0 0 15px rgba(139, 92, 246, 0.5);
+        margin-bottom: 30px;
+        background: {accent_gradient};
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+    }}
     </style>
     """
     st.markdown(css, unsafe_allow_html=True)

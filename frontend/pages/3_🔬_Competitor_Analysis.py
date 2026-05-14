@@ -37,8 +37,8 @@ for k, v in [("analysis_done", False), ("analysis_data", None)]:
         st.session_state[k] = v
 
 # ── Page ──────────────────────────────────────────────────────────────────────
-st.title("🔬 Competitor AI Analysis")
-st.caption(f"Client: **{st.session_state.get('client_name', '—')}**")
+st.markdown('<div class="main-header">🔬 COMPETITOR AI ANALYSIS</div>', unsafe_allow_html=True)
+st.markdown(f"<p style='text-align: center; color: #a1a1aa; font-size: 1.2rem; margin-bottom: 2rem;'>Client: <b>{st.session_state.get('client_name', '—')}</b></p>", unsafe_allow_html=True)
 st.divider()
 
 # ── Input card ────────────────────────────────────────────────────────────────
@@ -94,7 +94,7 @@ if analyze:
                     "platform_url": comp_url,
                     "platform_type": "facebook"
                 },
-                timeout=60
+                timeout=120
             )
             
             if resp.status_code == 200:
@@ -118,37 +118,46 @@ if st.session_state.analysis_done and st.session_state.analysis_data:
 
     st.divider()
 
-    with st.container(border=True):
-        st.markdown("**AI-detected competitor weaknesses**")
-        for w in data.get("weaknesses", []):
-            st.markdown(f"**{w.get('icon', '⚠️')} {w.get('title', 'Weakness')}** — {w.get('desc', '')}")
-
-    with st.container(border=True):
-        st.markdown("**AI pitch strategy**")
-        st.markdown(data.get("pitch", "No pitch generated."))
-        st.divider()
-
-        col_d, col_n = st.columns([2, 1])
-
-        with col_d:
-            report_txt = (
-                f"Competitor: {data.get('brand', 'Unknown')}\n\n"
-                f"--- WEAKNESSES ---\n"
-
-                + "\n".join(f"• {w.get('title', 'W')}: {w.get('desc', '')}" for w in data.get("weaknesses", []))
-                + f"\n\n--- PITCH STRATEGY ---\n{data.get('pitch', '')}"
-            )
-            st.download_button(
-                "⬇ Download Report", data=report_txt,
-                file_name=f"{data.get('brand', 'brand')}_analysis.txt",
-                width="stretch",
+    st.markdown("### 🎯 AI-Detected Competitor Weaknesses")
+    cols = st.columns(2)
+    for i, w in enumerate(data.get("weaknesses", [])):
+        with cols[i % 2]:
+            st.markdown(
+                f'<div class="feature-card">'
+                f'<h4>{w.get("icon", "⚠️")} {w.get("title", "Weakness")}</h4>'
+                f'<p>{w.get("desc", "")}</p>'
+                f'</div>',
+                unsafe_allow_html=True
             )
 
-        with col_n:
-            if st.button("New Analysis", width="stretch"):
-                st.session_state.analysis_done = False
-                st.session_state.analysis_data = None
-                st.rerun()
+    st.markdown("<br>### 🚀 AI Pitch Strategy", unsafe_allow_html=True)
+    st.markdown(
+        f'<div style="background:rgba(139, 92, 246, 0.1);padding:30px;border-radius:20px;border:1px solid #8b5cf6;margin-bottom:30px;">'
+        f'<p style="font-size:1.1rem;line-height:1.6;">{data.get("pitch", "No pitch generated.")}</p>'
+        f'</div>',
+        unsafe_allow_html=True
+    )
+
+    col_d, col_n = st.columns([2, 1])
+
+    with col_d:
+        report_txt = (
+            f"Competitor: {data.get('brand', 'Unknown')}\n\n"
+            f"--- WEAKNESSES ---\n"
+            + "\n".join(f"• {w.get('title', 'W')}: {w.get('desc', '')}" for w in data.get("weaknesses", []))
+            + f"\n\n--- PITCH STRATEGY ---\n{data.get('pitch', '')}"
+        )
+        st.download_button(
+            "⬇ Download Report", data=report_txt,
+            file_name=f"{data.get('brand', 'brand')}_analysis.txt",
+            width="stretch",
+        )
+
+    with col_n:
+        if st.button("New Analysis", width="stretch"):
+            st.session_state.analysis_done = False
+            st.session_state.analysis_data = None
+            st.rerun()
 
     raw_ads = data.get("raw_ads", [])
     if raw_ads:
