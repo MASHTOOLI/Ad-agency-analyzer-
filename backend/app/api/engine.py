@@ -210,38 +210,47 @@ async def analyze_by_metric(  # P1 FIX: now async
     return report
 
 
+class SimulateByMetricRequest(BaseModel):
+    metric_id: _uuid.UUID
+    budget: float
+
+
 @router.post(
     "/simulate",
-    summary="Run the budget simulator (f3) for a given budget amount",
+    summary="Run the budget simulator (f3) for a given metric_id and budget",
     response_class=JSONResponse,
 )
 async def simulate_budget(
-    file: UploadFile = File(..., description="Meta-Ads XLSX or CSV export"),
-    budget: float = Form(..., description="Simulation budget in USD"),
+    body: SimulateByMetricRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> Any:
     """
-    Upload a data file and provide a budget to get a targeted lead forecast.
+    Run the budget simulator (f3) on an already-uploaded metric file.
     """
-    if budget <= 0:
+    if body.budget <= 0:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Budget must be a positive number.",
         )
 
-    filename = file.filename or "upload.xlsx"
-    content  = await file.read()
+    record = _assert_metric_access(db, body.metric_id, current_user)
+    full_path = os.path.join(_STORAGE_ROOT, record.file_path)
 
-    tmp_path = _save_temp(content, filename)
+    if not os.path.exists(full_path):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The underlying data file could not be found in storage.",
+        )
+
     try:
-        engine = MarketingIntelligenceEngine(tmp_path)
-        if not await run_in_threadpool(engine.load_data):  # P1 FIX
+        engine = MarketingIntelligenceEngine(full_path)
+        if not await run_in_threadpool(engine.load_data):
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Failed to load the uploaded file. Check the format.",
             )
-        await run_in_threadpool(engine.f3_custom_simulator, budget=budget)  # P1 FIX
+        await run_in_threadpool(engine.f3_custom_simulator, budget=body.budget)
         result = engine.final_report.get("3_custom_simulator", {})
     except HTTPException:
         raise
@@ -250,11 +259,6 @@ async def simulate_budget(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Simulator error: {exc}",
         )
-    finally:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
 
     if not result:
         raise HTTPException(

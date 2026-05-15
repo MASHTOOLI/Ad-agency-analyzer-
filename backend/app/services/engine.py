@@ -55,10 +55,24 @@ class MarketingIntelligenceEngine:
         # P2 FIX: use mtime as cache-busting key so the cache auto-invalidates
         # when the file is replaced, while serving repeat calls from memory.
         mtime = os.path.getmtime(self.file_path)
-        self.dataframe = _cached_dataframe(self.file_path, mtime)
+        self.dataframe = _cached_dataframe(self.file_path, mtime).copy()
 
         # تشغيل الربط (Mapping)
         self._map_cols()
+
+        # Clean numeric mapped columns to avoid TypeError and string concatenation
+        numeric_keys = [
+            'spend', 'clicks', 'messages', 'ctr', 'cpm', 'impressions', 
+            'video_3s', 'shares', 'engages', 'video_100', 'unique_ctr', 'comments'
+        ]
+        for k in numeric_keys:
+            col = self.column_mapping.get(k)
+            if col and col in self.dataframe.columns:
+                series = self.dataframe[col]
+                if series.dtype == object:
+                    # Remove currencies, commas, and percentage signs before converting
+                    series = series.astype(str).str.replace(r'[$,%]', '', regex=True)
+                self.dataframe[col] = pd.to_numeric(series, errors='coerce').fillna(0)
 
         return True
 
@@ -190,27 +204,39 @@ class MarketingIntelligenceEngine:
         })
 
         # اختيار الحملة التي لديها أقل تكلفة لكل رسالة وأكثر من 0 رسالة
-        campaign_stats['cpl'] = campaign_stats[c['spend']] / campaign_stats[c['messages']]
-        best_camp = campaign_stats[campaign_stats[c['messages']] > 0]['cpl'].idxmin()
+        valid_campaigns = campaign_stats[campaign_stats[c['messages']] > 0].copy()
+        
+        if valid_campaigns.empty:
+            best_camp = "لا توجد حملات فعالة"
+        else:
+            valid_campaigns['cpl'] = valid_campaigns[c['spend']] / valid_campaigns[c['messages']]
+            best_camp = valid_campaigns['cpl'].idxmin()
 
         # 5. استخراج اسم الحساب
         client_name = df[c['account']].iloc[0] if c.get('account') in df.columns else "هذا الحساب"
+        if pd.isna(client_name):
+            client_name = "هذا الحساب"
 
         # 6. بناء التقرير النهائي
-        expected_leads = int(self.safe_divide(budget, avg_cpl))
+        expected_leads = int(self.safe_divide(budget, avg_cpl)) if avg_cpl > 0 else 0
+
+        if valid_campaigns.empty:
+            insight = f"لا يمكن توقع النتائج لعدم وجود حملات حققت رسائل مسبقاً لحساب {client_name}."
+        else:
+            insight = f"بناءً على أداء {client_name}، استثمار {budget}$ في حملة '{best_camp}' هو الخيار الأذكى حالياً، ويتوقع أن يحقق {expected_leads} رسالة جديدة."
 
         self.final_report['3_custom_simulator'] = {
-            "target_client": client_name,
-            "simulated_budget": budget,
+            "target_client": str(client_name),
+            "simulated_budget": float(budget),
             "metrics": {
-                "historical_avg_cpl": round(avg_cpl, 2),
-                "top_performer_campaign": best_camp
+                "historical_avg_cpl": round(float(avg_cpl), 2),
+                "top_performer_campaign": str(best_camp)
             },
             "forecast": {
                 "expected_messages": expected_leads,
 
             },
-            "insight": f"بناءً على أداء {client_name}، استثمار {budget}$ في حملة '{best_camp}' هو الخيار الأذكى حالياً، ويتوقع أن يحقق {expected_leads} رسالة جديدة."
+            "insight": insight
         }
     #this feature to know campaigns without good return/ it helps customer to know bad campaigns to stop put money in it
     #ctr Determining how attractive the ad is. It's the percentage of people who clicked on the ad after seeing it.
