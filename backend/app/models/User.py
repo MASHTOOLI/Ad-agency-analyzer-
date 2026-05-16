@@ -18,4 +18,4 @@ class User(Base):
     agency_id = Column(UUID(as_uuid=True), ForeignKey("agencies.id"), nullable=False)
 
     agency = relationship("Agency", back_populates="users")
-    client_access = relationship("UserClientAccess", back_populates="user")
+    client_access = relationship("UserClientAccess", back_populates="user", cascade="all, delete-orphan")
