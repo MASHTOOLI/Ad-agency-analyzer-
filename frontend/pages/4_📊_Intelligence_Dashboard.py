@@ -235,18 +235,27 @@ with t3:
                     <small style="color:#ff4b4b;">{bad_list}...</small> 
                 </div>
             ''', unsafe_allow_html=True)
-
     with c_b:
+        gap_data = report.get("9_click_gap", {})
+        lost_val = gap_data.get("lost_leads", 0)
+        total_val = gap_data.get("total_clicks", 0)
+
+        # تنسيق الأرقام بفاصلة الألوف
+        result_text = f"{lost_val:,}  /  {total_val:,}"
+
+        # عرض الميزة بنفس الكارد والستاينق والوصوفات المعتمدة عندك
+        st.markdown(
+            f'''
+            <div class="feature-card" data-description="Measures the loss between Clicks and Messages to find technical issues in your funnel.">
+                <h4>(f9) Click Gap</h4>
+                <p style="font-size: 1.8rem; font-weight: 700; margin-top: 10px;">{result_text}</p>
+            </div>
+            ''',
+            unsafe_allow_html=True
+        )
 
 
-            st.markdown(f'''
-                <div class="feature-card" 
-                     style="position: relative;" 
-                     data-description="Measures the loss between a click and a received message. Finds technical bugs or slow loading that stop customers from reaching you.">
-                    <h4>(f9) Click Gap</h4>
-                    <p>Lost: {gap.get("lost_leads", "N/A")}</p>
-                </div>
-            ''', unsafe_allow_html=True)
+
     with c_c:
         f8 = report.get("8_ad_fatigue", {})
         st.markdown(f'''<div class="feature-card" data-description="Alerts you when people get bored of seeing the same ad,based on cts and unique_ctr,Tells you exactly when to change your photo or video before it becomes too expensive.">

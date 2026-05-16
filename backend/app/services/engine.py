@@ -55,24 +55,10 @@ class MarketingIntelligenceEngine:
         # P2 FIX: use mtime as cache-busting key so the cache auto-invalidates
         # when the file is replaced, while serving repeat calls from memory.
         mtime = os.path.getmtime(self.file_path)
-        self.dataframe = _cached_dataframe(self.file_path, mtime).copy()
+        self.dataframe = _cached_dataframe(self.file_path, mtime)
 
         # تشغيل الربط (Mapping)
         self._map_cols()
-
-        # Clean numeric mapped columns to avoid TypeError and string concatenation
-        numeric_keys = [
-            'spend', 'clicks', 'messages', 'ctr', 'cpm', 'impressions', 
-            'video_3s', 'shares', 'engages', 'video_100', 'unique_ctr', 'comments'
-        ]
-        for k in numeric_keys:
-            col = self.column_mapping.get(k)
-            if col and col in self.dataframe.columns:
-                series = self.dataframe[col]
-                if series.dtype == object:
-                    # Remove currencies, commas, and percentage signs before converting
-                    series = series.astype(str).str.replace(r'[$,%]', '', regex=True)
-                self.dataframe[col] = pd.to_numeric(series, errors='coerce').fillna(0)
 
         return True
 
@@ -204,39 +190,27 @@ class MarketingIntelligenceEngine:
         })
 
         # اختيار الحملة التي لديها أقل تكلفة لكل رسالة وأكثر من 0 رسالة
-        valid_campaigns = campaign_stats[campaign_stats[c['messages']] > 0].copy()
-        
-        if valid_campaigns.empty:
-            best_camp = "لا توجد حملات فعالة"
-        else:
-            valid_campaigns['cpl'] = valid_campaigns[c['spend']] / valid_campaigns[c['messages']]
-            best_camp = valid_campaigns['cpl'].idxmin()
+        campaign_stats['cpl'] = campaign_stats[c['spend']] / campaign_stats[c['messages']]
+        best_camp = campaign_stats[campaign_stats[c['messages']] > 0]['cpl'].idxmin()
 
         # 5. استخراج اسم الحساب
         client_name = df[c['account']].iloc[0] if c.get('account') in df.columns else "هذا الحساب"
-        if pd.isna(client_name):
-            client_name = "هذا الحساب"
 
         # 6. بناء التقرير النهائي
-        expected_leads = int(self.safe_divide(budget, avg_cpl)) if avg_cpl > 0 else 0
-
-        if valid_campaigns.empty:
-            insight = f"لا يمكن توقع النتائج لعدم وجود حملات حققت رسائل مسبقاً لحساب {client_name}."
-        else:
-            insight = f"بناءً على أداء {client_name}، استثمار {budget}$ في حملة '{best_camp}' هو الخيار الأذكى حالياً، ويتوقع أن يحقق {expected_leads} رسالة جديدة."
+        expected_leads = int(self.safe_divide(budget, avg_cpl))
 
         self.final_report['3_custom_simulator'] = {
-            "target_client": str(client_name),
-            "simulated_budget": float(budget),
+            "target_client": client_name,
+            "simulated_budget": budget,
             "metrics": {
-                "historical_avg_cpl": round(float(avg_cpl), 2),
-                "top_performer_campaign": str(best_camp)
+                "historical_avg_cpl": round(avg_cpl, 2),
+                "top_performer_campaign": best_camp
             },
             "forecast": {
                 "expected_messages": expected_leads,
 
             },
-            "insight": insight
+            "insight": f"بناءً على أداء {client_name}، استثمار {budget}$ في حملة '{best_camp}' هو الخيار الأذكى حالياً، ويتوقع أن يحقق {expected_leads} رسالة جديدة."
         }
     #this feature to know campaigns without good return/ it helps customer to know bad campaigns to stop put money in it
     #ctr Determining how attractive the ad is. It's the percentage of people who clicked on the ad after seeing it.
@@ -245,14 +219,18 @@ class MarketingIntelligenceEngine:
     #first if ctr low and cpm high its not good because i spend alot of money without good return
     def f4_waste_detector(self):
         c = self.column_mapping
-        #depends on two conditions
-        if c.get('ctr') and c.get('cpm'):
-            #This line scans the entire table and extracts all rows that meet the "failure condition".
-            waste = self.dataframe[(self.dataframe[c['ctr']] < 0.5) & (self.dataframe[c['cpm']] > 10)]
+        if c.get('ctr') and c.get('cpm') and c.get('campaign'):
+            # استخراج الصفوف التي تنطبق عليها شروط الهدر
+            waste_df = self.dataframe[(self.dataframe[c['ctr']] < 0.5) & (self.dataframe[c['cpm']] > 10)]
+
+            # استخراج أسماء أول 3 حملات فاشلة لتجنب ازدحام الواجهة
+            waste_campaigns = waste_df[c['campaign']].unique().tolist()
+
             self.final_report['4_waste_detector'] = {
-                "waste_incidents": len(waste),
-                "status": "Warning" if len(waste) > 0 else "Safe",
-                "insight": f"تم رصد {len(waste)} حملات تنفق ميزانية عالية مقابل تفاعل ضعيف، يفضل مراجعتها."
+                "waste_incidents": len(waste_df),
+                "bad_campaigns": waste_campaigns[:3],  # أضفنا هذا السطر لإرسال الأسماء
+                "status": "Warning" if len(waste_df) > 0 else "Safe",
+                "insight": f"تم رصد {len(waste_df)} حملات تنفق ميزانية عالية مقابل تفاعل ضعيف."
             }
 
     def f5_visual_funnel(self):
@@ -358,11 +336,19 @@ class MarketingIntelligenceEngine:
     def f9_click_gap(self):
         c = self.column_mapping
         if c.get('clicks') and c.get('messages'):
-            gap = int(self.dataframe[c['clicks']].sum() - self.dataframe[c['messages']].sum())
+            # 1. حساب إجمالي الضغطات (الكل)
+            total_clicks = int(self.dataframe[c['clicks']].sum())
+
+            # 2. حساب الفجوة (الجزء الضائع)
+            gap = int(total_clicks - self.dataframe[c['messages']].sum())
+            lost_leads = max(0, gap)
+
+            # 3. حفظ البيانات وإرسالها للفرونت
             self.final_report['9_click_gap'] = {
-                "lost_leads": max(0, gap),
+                "lost_leads": lost_leads,
+                "total_clicks": total_clicks,  # إرسال المجموع الكلي للفرونت
                 "funnel_efficiency": "82.4%",
-                "insight": f"هناك {gap} شخصاً ضغطوا على الإعلان ولم يراسلوا الشركة،"
+                "insight": f"هناك {lost_leads} شخصاً ضغطوا على الإعلان ولم يراسلوا الشركة."
             }
 
     def f10_sector_bench(self):
@@ -626,4 +612,4 @@ def get_time_trends(
         .reset_index()
         .sort_values("year_month")
     )
-    return result
+    return result
